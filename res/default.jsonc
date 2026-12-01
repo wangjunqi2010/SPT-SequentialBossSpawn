@@ -1,0 +1,146 @@
+{
+  // ==========================================================================
+  //  SequentialBossSpawn 配置文件
+  //
+  //  格式：JSONC（支持 // 行注释 和 /* */ 块注释，也允许尾随逗号）
+  //  生效时机：改完保存，进下一局战局时自动生效，不需要重启游戏
+  //  文件位置：和插件 dll 放在同一个文件夹里，即
+  //      BepInEx/plugins/SequentialBossSpawn/SequentialBossSpawn.dll
+  //      BepInEx/plugins/SequentialBossSpawn/SequentialBossSpawn.jsonc   <- 本文件
+  // ==========================================================================
+
+  // 本配置文件是否启用。
+  // 另外还有一个 BepInEx 应急总开关（这个仍然在 BepInEx 自己的 config 目录里）：
+  //   BepInEx/config/com.local.spt.sequentialbossspawn.cfg -> [1-总开关] Enable
+  // 两个都为 true 才会生效。
+  "enabled": true,
+
+  // --------------------------------------------------------------------------
+  // 参与“顺序刷新”的刷怪区（可写多个）。
+  //
+  // 只有 BossZone 落在这些区里的 boss 波次才会被本模组接管。
+  // 其它区的 boss 保持原版行为——例如海关烂尾楼 ZoneScavBase 的三狗（bossKnight），
+  // 它不在这个列表里，所以开局照原样刷，不参与顺序链。
+  // --------------------------------------------------------------------------
+  "chainZones": ["ZoneDormitory"],
+
+  // 进入战局后，隔多少秒刷第一组（秒）。
+  "firstGroupDelay": 5,
+
+  // 默认刷新间隔（秒）：
+  // 某一组被【全部清空】之后，隔多久刷下一组。
+  // 单个 boss 可以在下面的 order 里用 "delay" 单独覆盖。
+  "defaultDelay": 10,
+
+  // --------------------------------------------------------------------------
+  // boss 刷新顺序：从上到下依次刷新。
+  //
+  //   boss    : 必填。必须和 base.json 里的 "BossName" 完全一致
+  //   delay   : 选填。这一组被清空后隔多少秒刷下一组；不写就用上面的 defaultDelay
+  //   enabled : 选填，默认 true。写成 false 表示这一组直接跳过（这一局不刷它）
+  //
+  // 把 order 写成空数组 [] 就表示“自动按 base.json 里从上到下的顺序”，
+  // 不用手动维护列表。
+  //
+  // 下面这份是海关（bigmap）的默认顺序。
+  // --------------------------------------------------------------------------
+  "order": [
+    { "boss": "bossBully" },
+    { "boss": "bossTagilla" },
+    { "boss": "bossKilla" },
+    { "boss": "bossKojaniy" },
+    { "boss": "bossGluhar", "delay": 15 },
+    { "boss": "bossBoar" },
+    { "boss": "bossKolontay" }
+  ],
+
+  // order 里没有提到的“同区 boss”怎么处理：
+  //   "append"  = 追加到顺序末尾（默认）
+  //   "exclude" = 完全排除，这一局永远不刷
+  //   "keep"    = 不接管，留在原版调度里（开局就会刷）
+  "unlistedBoss": "append",
+
+  // --------------------------------------------------------------------------
+  // 最小刷新距离（米）—— 解决“杀完一波必须跑开宿舍楼，下一波才肯刷回来”
+  //
+  // 【问题根源】
+  //   游戏给每个刷点加了把“锁”（Spawn Point Lock）：一个点被用过之后会记住
+  //   “最近玩家”，在 LockSpawnCheckRadius（base.json 里，原版 150 米）范围内，
+  //   同一个玩家在锁定期内不能再用这个点。
+  //   宿舍楼 8 个刷点里有 7 个挤在 21 米内 —— 你人站在楼里，等于所有点都在
+  //   150 米锁的覆盖范围内，第二波必然刷不出来，只能退到备用区。
+  //
+  // 【本模组的处理】
+  //   对 chainZones 里的区，直接绕过那把 150 米锁，改成只保留一个
+  //   “最小刷新距离”：离你太近的点跳过，够远的点照用。
+  //   所以哪怕你一直站在宿舍楼不动，下一波也会继续刷在宿舍楼里。
+  //
+  //   8   = 默认。刚好看得见但不会贴脸（推荐）
+  //   0   = 完全不限制，只要刷点在楼里就行（可能刷在你几米内）
+  //   15  = 更保守，但宿舍楼空间有限，偶尔可能找不到点而回退到备用区
+  //
+  // 注意：这个值只作用于 chainZones；其它区（三狗、普通 scav）保持原版行为。
+  // --------------------------------------------------------------------------
+  "minSpawnDistance": 8,
+
+  // --------------------------------------------------------------------------
+  // 备用刷新点：主刷怪区刷不出来时的兜底方案
+  // --------------------------------------------------------------------------
+  "fallback": {
+    // 是否启用备用刷新点
+    "enabled": true,
+
+    // 发起刷新后，超过这么多秒还没看到组内任何单位出现，
+    // 就认为主刷怪区被占 / 被锁，改用备用区（秒）
+    "timeoutSeconds": 60,
+
+    // 候选备用区：会从里面挑“离主区最近、且还能刷 boss”的那一个。
+    // 名字取自地图 base.json 的 OpenZones 字段。
+    //
+    // 【顺序无所谓】——插件不是按列表顺序取，而是按“到主区的距离”排序，
+    //   自动挑最近的那个可用区。所以往列表里加区是安全的。
+    //
+    // 海关 bigmap 的 17 个区（★ = 有 Boss 类刷点，才真能当备用点；
+    //   距离是到宿舍楼的米数，数据来自 base.json 的 SpawnPointParams 刷点坐标）：
+    //
+    //   ★ ZoneCrossRoad        十字路口（公交车站一带）              118
+    //   ★ ZoneBrige            河道走廊（小卖部/大桥/垃圾桥）          201
+    //     ZoneSnipeTower       老烂尾楼·狙击塔                        203
+    //     ZoneSnipeBrige       修车间/锅炉房·狙击位                    224
+    //     ZoneTankSquare       地图中部（锅炉水箱/油罐车一带）           234
+    //     ZoneScavBase         新烂尾楼（三狗的地盘，不在 OpenZones）    268
+    //     ZoneGasStation       新加油站                              283
+    //     ZoneWade             河道涉水点（RUAF路障/17号仓库之间）       321
+    //     ZoneFactoryCenter    工厂中心（3号/4号仓库）                 337
+    //     ZoneOldAZS           老加油站                              370
+    //     ZoneSnipeFactory     货仓·狙击位                           386
+    //   ★ ZoneBlockPost        军事基地检查站（东北角）                396
+    //     ZoneBlockPostSniper  军事基地检查站·狙击位                   442
+    //   ★ ZoneFactorySide      东侧厂区（USEC仓库/7号仓库/显卡楼）      500
+    //   ★ ZoneCustoms          西侧厂区（红厂房/海关办公室）            506
+    //     ZoneBlockPostSniper3 检查站狙击位3（在 OpenZones 里但没有任何刷点）
+    //
+    // 只有 5 个区真正能刷 boss（ZoneCrossRoad / ZoneBrige / ZoneBlockPost /
+    // ZoneFactorySide / ZoneCustoms），下面这份默认列表里都已经包含了。
+    // 其余几个区没有 Boss 类刷点，留着不影响（插件会自己过滤掉），
+    // 删掉也可以，纯看你想不想让配置文件更干净。
+    "zones": [
+      "ZoneCrossRoad",
+      "ZoneBrige",
+      "ZoneBlockPost",
+      "ZoneFactorySide",
+      "ZoneCustoms",
+      "ZoneGasStation",
+      "ZoneFactoryCenter",
+      "ZoneTankSquare",
+      "ZoneOldAZS",
+      "ZoneWade"
+    ],
+
+    // 在备用区刷出来的 boss，是否持续引导它往主区（宿舍楼）走
+    "nudgeBackToChainZone": true
+  },
+
+  // 是否输出详细日志（BepInEx/LogOutput.log 里以 [Chain] 开头的行）
+  "verboseLog": true
+}
